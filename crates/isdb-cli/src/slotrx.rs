@@ -1354,6 +1354,7 @@ mod tests {
     use super::*;
     use isdbs3_phy::chain::synth::{SynthOptions, generate};
     use isdbs3_phy::chain::{Chain, ChainOptions, Output};
+    use std::sync::atomic::AtomicU64;
 
     /// A synthetic stream through the CPU chain, as `Slots` words.
     fn slots_words(frames: usize, loss_at: Option<usize>) -> (Vec<u16>, usize) {
@@ -1394,10 +1395,13 @@ mod tests {
         mut c: Consumer,
         edit: impl Fn(Event) -> Event,
     ) -> (Stats, Vec<u8>) {
+        // a directory per call: tests run in parallel in one process, and
+        // two may consume the same number of words with the same split
+        static CALLS: AtomicU64 = AtomicU64::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "isdb-slotrx-{}-{split}-{}",
+            "isdb-slotrx-{}-{}",
             std::process::id(),
-            words.len()
+            CALLS.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("{tlv_id}.tlv").display().to_string();
@@ -1573,8 +1577,6 @@ mod tests {
             .filter(|b| matches!(b, Block::Sums(_)))
             .count() as u64;
         assert!(sums >= 1);
-        // (splits no other test uses: consume_words's directory is per
-        // split and length)
         let (a, tlv_a) = consume_words(&v1, 4001);
         let (b, tlv_b) = consume_words(&v2, 4003);
         assert!(a.slots > 0);
